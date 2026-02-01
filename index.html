@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>自然探究與實作 - 課堂管理系統 V5.1</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.sheetjs.com/xlsx-0.19.3/package/dist/xlsx.full.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    
+    <style>
+        body { background-color: #f0f2f5; font-family: "Microsoft JhengHei", sans-serif; font-size: 0.9rem; }
+        
+        /* 界面寬度設定 */
+        .container-fluid { max-width: 98%; margin-top: 10px; } 
+        .nav-tabs .nav-link.active { font-weight: bold; border-top: 3px solid #0d6efd; background-color: #fff; }
+        
+        /* --- 表格與欄位寬度核心修正 (V5.1) --- */
+        
+        /* 1. 表格設定：取消 100% 寬度，改為內容撐開 */
+        #gradeTable {
+            width: auto !important;   /* 關鍵：不自動填滿螢幕 */
+            min-width: auto;
+            margin: 0;                /* 靠左對齊 */
+        }
+
+        .table-compact th, .table-compact td { 
+            padding: 4px 2px; 
+            vertical-align: middle; 
+            white-space: nowrap; /* 禁止文字換行，保持單行 */
+        }
+        
+        /* 2. 強制鎖定基礎欄位寬度 */
+        .col-no { width: 50px; max-width: 50px; text-align: center; }
+        .col-name { width: 100px; max-width: 100px; text-align: center; }
+        .col-bonus { width: 110px; max-width: 110px; text-align: center; } /* 剛好放得下按鈕 */
+        
+        /* 3. 成績欄位：小巧固定 (80px) */
+        .col-grade { 
+            width: 80px; 
+            min-width: 80px;
+            max-width: 80px; 
+            text-align: center;
+            overflow: hidden; 
+            text-overflow: ellipsis; 
+            white-space: nowrap; 
+            font-size: 0.85rem;
+        }
+
+        .table-compact input[type="number"] { 
+            padding: 2px 0; 
+            font-size: 0.95rem; 
+            border: 1px solid #ced4da; 
+            border-radius: 0; 
+            text-align: center;
+            width: 100%; 
+        }
+        
+        /* 小按鈕樣式 */
+        .btn-sq-xs {
+            width: 20px; height: 20px; padding: 0;
+            line-height: 18px; font-size: 10px;
+            border-radius: 3px; border: 1px solid #ccc;
+            display: inline-block; text-align: center;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .btn-sq-xs:hover { background-color: #e2e6ea; }
+
+        /* 分組卡片 */
+        .group-card { border: 1px solid #dee2e6; border-radius: 6px; background: #fff; margin-bottom: 10px; }
+        .group-header { background: #e7f1ff; padding: 5px 8px; font-weight: bold; border-radius: 6px 6px 0 0; display: flex; justify-content: space-between; align-items: center; }
+        .group-body { padding: 8px; font-size: 0.9rem; }
+        
+        /* 狀態顏色 */
+        .status-absent { color: red; font-weight: bold; }
+        .status-leave { color: orange; }
+        .cursor-pointer { cursor: pointer; }
+    </style>
+</head>
+<body>
+
+<div class="container-fluid mb-5">
+    <div class="d-flex justify-content-between align-items-center mb-2 px-2">
+        <h4 class="mb-0"><i class="fas fa-microscope"></i> 自然探究與實作 V5.1</h4>
+        <small class="text-muted">顯示修正版</small>
+    </div>
+    
+    <ul class="nav nav-tabs" id="mainTab" role="tablist">
+        <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#setup">1. 班級設定</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#attendance" onclick="refreshAttendanceUI()">2. 點名系統</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#grade" onclick="refreshGradeUI()">3. 成績系統</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#group" onclick="refreshGroupUI()">4. 分組系統</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#data" onclick="refreshDataUI()">5. 統整與目錄</button></li>
+    </ul>
+
+    <div class="tab-content p-3 bg-white border border-top-0 rounded-bottom shadow-sm">
+        
+        <div class="tab-pane fade show active" id="setup">
+            <div class="row justify-content-center">
+                <div class="col-md-6">
+                    <div class="alert alert-primary">
+                        <h5><i class="fas fa-file-excel"></i> 步驟 1：建立班級名單</h5>
+                        <p class="mb-1 small">Excel 格式：Row 1 班級名稱，Row 3 起為學生資料 (座號, 姓名)。</p>
+                        <div class="input-group mb-3">
+                            <input type="file" id="batchClassFile" class="form-control" accept=".xlsx, .xls">
+                            <button class="btn btn-primary" onclick="batchImportClasses()">執行批次匯入</button>
+                        </div>
+                    </div>
+
+                    <div class="card mt-3">
+                        <div class="card-header bg-light py-2">目前已建立班級</div>
+                        <div class="card-body p-0">
+                            <div id="classList" class="list-group list-group-flush">
+                                <div class="text-center text-muted p-3">尚未匯入資料</div>
+                            </div>
+                            <div class="p-2 text-end border-top">
+                                <button class="btn btn-danger btn-sm" onclick="clearAllData()">⚠ 清除所有資料 (重置)</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="attendance">
+            <div class="row mb-3 align-items-center bg-light p-2 rounded mx-0">
+                <div class="col-auto">班級：<select id="attClassSelect" class="form-select d-inline-block w-auto py-1" onchange="changeCurrentClass(this.value)"></select></div>
+                <div class="col-auto">日期：<input type="date" id="attDate" class="form-control d-inline-block w-auto py-1"></div>
+                <div class="col-auto">
+                    <button class="btn btn-success btn-sm" onclick="createAttendanceSheet()">建立/載入</button>
+                    <button class="btn btn-info btn-sm text-white ms-1" onclick="showAttendanceSummary()">缺曠統計</button>
+                </div>
+            </div>
+            <div id="attendanceTableContainer" class="text-center text-muted mt-5">請選擇班級與日期</div>
+        </div>
+
+        <div class="tab-pane fade" id="grade">
+            <div class="row mb-2 align-items-center bg-light p-2 rounded mx-0">
+                <div class="col-auto">班級：<select id="gradeClassSelect" class="form-select d-inline-block w-auto py-1" onchange="changeCurrentClass(this.value); renderGradeTable();"></select></div>
+                <div class="col-auto">
+                    <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addGradeItemModal"><i class="fas fa-plus"></i> 新增欄位</button>
+                </div>
+                <div class="col text-end">
+                    <button class="btn btn-warning btn-sm" onclick="exportCurrentGradeTable()"><i class="fas fa-download"></i> 匯出Excel</button>
+                </div>
+            </div>
+            
+            <div class="table-responsive">
+                <table class="table table-bordered table-striped table-hover table-compact text-center w-auto" id="gradeTable">
+                    </table>
+                <div id="gradeEmptyMsg" class="text-center text-muted mt-5" style="display:none;">請先匯入班級資料</div>
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="group">
+            <div class="row mb-3 bg-light p-2 rounded mx-0 align-items-center">
+                <div class="col-md-2">
+                    <select id="groupClassSelect" class="form-select py-1" onchange="changeCurrentClass(this.value)"></select>
+                </div>
+                <div class="col-md-2">
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text">組數</span>
+                        <input type="number" id="groupCount" class="form-control" value="6">
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <button class="btn btn-primary btn-sm w-100" onclick="generateGroups()">🎲 亂數分組</button>
+                </div>
+                <div class="col-md-6 text-end">
+                    <button class="btn btn-secondary btn-sm me-2" onclick="saveGroupHistoryRecord()"><i class="fas fa-save"></i> 儲存此分組名單</button>
+                    <button class="btn btn-success btn-sm" onclick="openGroupGrading()"><i class="fas fa-star"></i> 分組評分</button>
+                </div>
+            </div>
+            <div id="groupResultArea" class="row g-2"></div>
+        </div>
+
+        <div class="tab-pane fade" id="data">
+            <div class="d-flex justify-content-between align-items-center mb-3 bg-light p-2 rounded">
+                <div>
+                    <button class="btn btn-dark btn-sm" onclick="backupSystemToExcel()"><i class="fas fa-file-export"></i> 備份系統</button>
+                    <div class="d-inline-block ms-2">
+                        <input type="file" id="restoreFile" class="d-none" accept=".xlsx" onchange="restoreSystemFromExcel()">
+                        <button class="btn btn-outline-danger btn-sm" onclick="document.getElementById('restoreFile').click()">還原系統</button>
+                    </div>
+                </div>
+                <div class="d-flex gap-2 align-items-center">
+                     <label>過濾：</label>
+                     <select id="catalogClassFilter" class="form-select form-select-sm w-auto" onchange="renderCatalog('desc')">
+                        <option value="">全部班級</option>
+                    </select>
+                </div>
+            </div>
+
+            <table class="table table-sm table-hover align-middle" id="catalogTable">
+                <thead class="table-light"><tr><th>日期</th><th>班級</th><th>類別</th><th>名稱/描述</th><th>操作</th></tr></thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="addGradeItemModal" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h6 class="modal-title">新增成績項目</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label>名稱</label>
+                    <input type="text" id="newItemName" class="form-control form-control-sm" placeholder="例: HW1">
+                </div>
+                <div class="mb-2">
+                    <label>日期</label>
+                    <input type="date" id="newItemDate" class="form-control form-control-sm">
+                </div>
+                <div class="mb-2">
+                    <label>權重 (%)</label>
+                    <input type="number" id="newItemWeight" class="form-control form-control-sm" value="100">
+                </div>
+            </div>
+            <div class="modal-footer py-1">
+                <button type="button" class="btn btn-primary btn-sm" onclick="addGradeItem()">建立</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="groupGradeModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h6 class="modal-title">分組評分</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row mb-2">
+                    <div class="col-6"><input type="text" id="groupGradeName" class="form-control form-control-sm" placeholder="成績名稱"></div>
+                    <div class="col-6"><input type="date" id="groupGradeDate" class="form-control form-control-sm"></div>
+                </div>
+                <hr class="my-2">
+                <div id="groupGradeInputs"></div>
+            </div>
+            <div class="modal-footer py-1">
+                <button type="button" class="btn btn-primary btn-sm" onclick="saveGroupGrades()">匯入成績表</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="viewGroupHistoryModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header py-2 bg-info text-white">
+                <h6 class="modal-title" id="viewGroupHistoryTitle">歷史分組紀錄</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="viewGroupHistoryBody"></div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="importSingleGradeModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h6 class="modal-title">匯入成績</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small mb-2">Excel 需含：<strong>座號、姓名、分數</strong>。</p>
+                <input type="file" id="singleGradeFile" class="form-control form-control-sm" accept=".xlsx, .xls">
+                <input type="hidden" id="targetGradeIndex">
+            </div>
+            <div class="modal-footer py-1">
+                <button type="button" class="btn btn-success btn-sm" onclick="executeSingleGradeImport()">匯入</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="attSummaryModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h6 class="modal-title">缺曠統計</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-0" id="attSummaryBody"></div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    // --- V5.1 初始化 ---
+    let db = JSON.parse(localStorage.getItem('inquiryClassDB_v5')) || { classes: {} };
+    let currentClass = null; 
+    let currentGroups = []; 
+
+    window.onload = function() {
+        const clsList = Object.keys(db.classes);
+        if (clsList.length > 0) currentClass = clsList[0];
+        
+        refreshAllSelects();
+        renderClassList();
+        
+        const today = new Date().toISOString().split('T')[0];
+        document.getElementById('attDate').value = today;
+        document.getElementById('newItemDate').value = today;
+        document.getElementById('groupGradeDate').value = today;
+    };
+
+    function saveDB() {
+        localStorage.setItem('inquiryClassDB_v5', JSON.stringify(db));
+    }
+
+    function changeCurrentClass(val) {
+        currentClass = val;
+        const selects = ['attClassSelect', 'gradeClassSelect', 'groupClassSelect'];
+        selects.forEach(id => {
+            const el = document.getElementById(id);
+            if(el.value !== val) el.value = val;
+        });
+    }
+
+    function refreshAllSelects() {
+        const clsList = Object.keys(db.classes);
+        const selects = ['attClassSelect', 'gradeClassSelect', 'groupClassSelect', 'catalogClassFilter'];
+        
+        if (clsList.length > 0) {
+            if (!currentClass || !db.classes[currentClass]) currentClass = clsList[0];
+        } else {
+            currentClass = null;
+        }
+
+        selects.forEach(id => {
+            const el = document.getElementById(id);
+            el.innerHTML = '';
+            if (id === 'catalogClassFilter') el.innerHTML = '<option value="">全部班級</option>';
+            clsList.forEach(cls => {
+                const opt = document.createElement('option');
+                opt.value = cls;
+                opt.text = cls;
+                el.add(opt);
+            });
+            if (id !== 'catalogClassFilter' && currentClass) el.value = currentClass;
+        });
+    }
+
+    // --- 1. 班級設定 ---
+    function batchImportClasses() {
+        const file = document.getElementById('batchClassFile').files[0];
+        if(!file) return alert('請選擇檔案');
+
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            try {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, {type: 'array'});
+                const sheet = workbook.Sheets[workbook.SheetNames[0]]; 
+                const json = XLSX.utils.sheet_to_json(sheet, {header: 1, defval: ''}); 
+
+                if (json.length < 3) return alert('格式錯誤：列數不足');
+
+                const headerRow = json[0];
+                const dataRows = json.slice(2);
+                let importCount = 0;
+
+                for (let c = 0; c < headerRow.length; c += 2) {
+                    const className = headerRow[c];
+                    if (!className) continue; 
+
+                    let students = [];
+                    dataRows.forEach(row => {
+                        const no = row[c];
+                        const name = row[c+1];
+                        if (no && name) {
+                            students.push({ no: parseInt(no), name: String(name).trim(), bonus: 0 });
+                        }
+                    });
+
+                    if (students.length > 0) {
+                        if (!db.classes[className]) {
+                            db.classes[className] = { students: [], attendance: {}, grades: [], groupHistory: [] };
+                        } else {
+                            if(!db.classes[className].groupHistory) db.classes[className].groupHistory = [];
+                        }
+                        db.classes[className].students = students;
+                        importCount++;
+                    }
+                }
+
+                if (importCount > 0) {
+                    saveDB();
+                    const newClassList = Object.keys(db.classes);
+                    currentClass = newClassList[0]; 
+                    refreshAllSelects();
+                    renderClassList();
+                    alert(`匯入成功！共 ${importCount} 班。`);
+                }
+            } catch (err) {
+                console.error(err);
+                alert('匯入失敗，請檢查格式。');
+            }
+            document.getElementById('batchClassFile').value = '';
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
+    function renderClassList() {
+        const div = document.getElementById('classList');
+        const keys = Object.keys(db.classes);
+        if (keys.length === 0) {
+            div.innerHTML = '<div class="text-center text-muted p-3">尚未匯入資料</div>';
+            return;
+        }
+        div.innerHTML = keys.map(cls => 
+            `<div class="list-group-item d-flex justify-content-between align-items-center py-2">
+                <span>${cls}</span> <span class="badge bg-secondary rounded-pill">${db.classes[cls].students.length}人</span>
+            </div>`
+        ).join('');
+    }
+
+    function clearAllData() {
+        if(confirm('確定要清除所有資料重置系統嗎？')) {
+            localStorage.removeItem('inquiryClassDB_v5');
+            db = { classes: {} };
+            location.reload();
+        }
+    }
+
+    // --- 2. 點名系統 ---
+    function refreshAttendanceUI() { refreshAllSelects(); }
+
+    function createAttendanceSheet() {
+        if(!currentClass) return alert('無班級資料');
+        const date = document.getElementById('attDate').value;
+        if(!date) return alert('請選擇日期');
+
+        if(!db.classes[currentClass].attendance[date]) {
+            const record = {};
+            db.classes[currentClass].students.forEach(s => record[s.no] = "到課");
+            db.classes[currentClass].attendance[date] = record;
+            saveDB();
+        }
+        renderAttendanceTable(date);
+    }
+
+    function renderAttendanceTable(date) {
+        if (!db.classes[currentClass]) return;
+        const clsData = db.classes[currentClass];
+        const record = clsData.attendance[date];
+        const container = document.getElementById('attendanceTableContainer');
+
+        let html = `<h6 class="text-center text-primary mb-2">${currentClass} - ${date} 點名</h6>`;
+        html += `<table class="table table-bordered table-striped table-hover mt-2 align-middle w-auto mx-auto">
+            <thead class="table-dark"><tr><th width="50">座號</th><th width="100">姓名</th><th width="150">狀態</th></tr></thead><tbody>`;
+        
+        clsData.students.forEach(s => {
+            const st = record[s.no];
+            let colorClass = st === '曠課' ? 'status-absent' : (st === '請假' ? 'status-leave' : '');
+            let icon = st === '到課' ? '<i class="fas fa-check text-success"></i>' : (st==='曠課'?'<i class="fas fa-times"></i>':'<i class="fas fa-coffee"></i>');
+
+            html += `<tr>
+                <td>${s.no}</td>
+                <td>${s.name}</td>
+                <td class="cursor-pointer ${colorClass} bg-white" onclick="toggleAttendance('${date}', ${s.no})">
+                    <div class="d-flex justify-content-between px-2">
+                        <span>${st}</span> ${icon}
+                    </div>
+                </td>
+            </tr>`;
+        });
+        html += `</tbody></table>`;
+        container.innerHTML = html;
+    }
+
+    function toggleAttendance(date, no) {
+        const states = ["到課", "請假", "曠課", "遲到"];
+        const current = db.classes[currentClass].attendance[date][no];
+        const next = states[(states.indexOf(current) + 1) % states.length];
+        db.classes[currentClass].attendance[date][no] = next;
+        saveDB();
+        renderAttendanceTable(date);
+    }
+
+    function showAttendanceSummary() {
+        if(!currentClass) return alert('無班級資料');
+        const attDates = Object.keys(db.classes[currentClass].attendance).sort();
+        if(attDates.length === 0) return alert('無紀錄');
+        
+        const students = db.classes[currentClass].students;
+        let html = `<div class="table-responsive"><table class="table table-sm table-bordered table-striped text-center small mb-0">
+            <thead><tr><th>座</th><th>名</th>`;
+        attDates.forEach(d => html += `<th>${d.slice(5)}</th>`);
+        html += `<th>統</th></tr></thead><tbody>`;
+
+        students.forEach(s => {
+            let absCount = 0;
+            html += `<tr><td>${s.no}</td><td>${s.name}</td>`;
+            attDates.forEach(d => {
+                const st = db.classes[currentClass].attendance[d][s.no];
+                let mark = st === '到課' ? '●' : st.substring(0,1);
+                let style = st === '到課' ? 'color:#ddd' : (st === '曠課' ? 'color:red;font-weight:bold' : 'color:orange');
+                if (st === '曠課') absCount++;
+                html += `<td style="${style}">${mark}</td>`;
+            });
+            html += `<td>${absCount > 0 ? `<span class="text-danger fw-bold">${absCount}</span>` : ''}</td></tr>`;
+        });
+        html += `</tbody></table></div>`;
+        document.getElementById('attSummaryBody').innerHTML = html;
+        new bootstrap.Modal(document.getElementById('attSummaryModal')).show();
+    }
+
+    // --- 3. 成績系統 (寬度優化) ---
+    function refreshGradeUI() { refreshAllSelects(); renderGradeTable(); }
+
+    function renderGradeTable() {
+        const container = document.getElementById('gradeTable');
+        const emptyMsg = document.getElementById('gradeEmptyMsg');
+        
+        if(!currentClass || !db.classes[currentClass]) {
+            container.innerHTML = '';
+            emptyMsg.style.display = 'block';
+            return;
+        }
+        emptyMsg.style.display = 'none';
+
+        const clsData = db.classes[currentClass];
+        
+        let thead = `<thead><tr>
+            <th class="col-no">座</th>
+            <th class="col-name">姓名</th>
+            <th class="col-bonus">加分</th>`;
+        
+        clsData.grades.forEach((g, idx) => {
+            thead += `<th class="col-grade" title="${g.name}\n${g.date}">
+                <div class="d-flex flex-column align-items-center">
+                    <span class="text-truncate fw-bold w-100">${g.name}</span>
+                    <span class="badge bg-light text-dark border p-0 px-1 my-1" style="font-size:0.7em">${g.weight}%</span>
+                    <div class="btn-group btn-group-sm">
+                        <button class="btn btn-outline-success p-0 px-1 border-0" onclick="openImportSingleGrade(${idx})"><i class="fas fa-file-excel"></i></button>
+                        <button class="btn btn-outline-danger p-0 px-1 border-0" onclick="deleteGradeItem(${idx})"><i class="fas fa-times"></i></button>
+                    </div>
+                </div>
+            </th>`;
+        });
+        thead += `</tr></thead>`;
+
+        let tbody = `<tbody>`;
+        clsData.students.forEach((s, rowIdx) => {
+            tbody += `<tr>
+                <td>${s.no}</td>
+                <td>${s.name}</td>
+                <td>
+                    <button class="btn-sq-xs btn-outline-danger" onclick="updateBonus(${s.no}, -1)">-</button>
+                    <span class="mx-1 fw-bold text-primary" style="font-size:1rem" id="bonus-${s.no}">${s.bonus}</span>
+                    <button class="btn-sq-xs btn-outline-success" onclick="updateBonus(${s.no}, 1)">+</button>
+                </td>`;
+            
+            clsData.grades.forEach((g, colIdx) => {
+                const score = g.scores[s.no] !== undefined ? g.scores[s.no] : '';
+                tbody += `<td class="p-0">
+                    <input type="number" class="form-control" 
+                    value="${score}" 
+                    data-row="${rowIdx}" data-col="${colIdx}"
+                    onchange="updateScore(${colIdx}, ${s.no}, this.value)"
+                    onkeydown="handleGradeEnter(event, ${rowIdx}, ${colIdx})">
+                </td>`;
+            });
+            tbody += `</tr>`;
+        });
+        tbody += `</tbody>`;
+        container.innerHTML = thead + tbody;
+    }
+
+    function handleGradeEnter(e, row, col) {
+        if(e.key === 'Enter') {
+            e.preventDefault();
+            const nextInput = document.querySelector(`input[data-row="${row+1}"][data-col="${col}"]`);
+            if(nextInput) { nextInput.focus(); nextInput.select(); }
+        }
+    }
+
+    function updateScore(gIdx, sNo, val) {
+        db.classes[currentClass].grades[gIdx].scores[sNo] = val;
+        saveDB();
+    }
+
+    function updateBonus(sNo, val) {
+        const s = db.classes[currentClass].students.find(x => x.no === sNo);
+        s.bonus += val;
+        document.getElementById(`bonus-${sNo}`).innerText = s.bonus;
+        saveDB();
+    }
+
+    function addGradeItem() {
+        if(!currentClass) return;
+        const name = document.getElementById('newItemName').value;
+        const date = document.getElementById('newItemDate').value;
+        const weight = document.getElementById('newItemWeight').value;
+        if(!name) return;
+        db.classes[currentClass].grades.push({ id: Date.now(), name, date, weight, scores: {} });
+        saveDB();
+        bootstrap.Modal.getInstance(document.getElementById('addGradeItemModal')).hide();
+        renderGradeTable();
+    }
+
+    function deleteGradeItem(idx) {
+        if(confirm('刪除此成績欄位？')) {
+            db.classes[currentClass].grades.splice(idx, 1);
+            saveDB();
+            renderGradeTable();
+        }
+    }
+
+    function openImportSingleGrade(idx) {
+        document.getElementById('targetGradeIndex').value = idx;
+        new bootstrap.Modal(document.getElementById('importSingleGradeModal')).show();
+    }
+
+    function executeSingleGradeImport() {
+        const idx = document.getElementById('targetGradeIndex').value;
+        const file = document.getElementById('singleGradeFile').files[0];
+        if(!file) return;
+
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const data = new Uint8Array(e.target.result);
+            const wb = XLSX.read(data, {type: 'array'});
+            const json = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+            let count = 0;
+            json.forEach(row => {
+                const noKey = Object.keys(row).find(k => k.includes('座號'));
+                const scoreKey = Object.keys(row).find(k => k.includes('分數') || k.includes('Score') || typeof row[k] === 'number');
+                if(noKey && scoreKey) {
+                    const no = parseInt(row[noKey]);
+                    const score = row[scoreKey];
+                    if(!isNaN(no)) {
+                        db.classes[currentClass].grades[idx].scores[no] = score;
+                        count++;
+                    }
+                }
+            });
+            saveDB();
+            alert(`已匯入 ${count} 筆`);
+            bootstrap.Modal.getInstance(document.getElementById('importSingleGradeModal')).hide();
+            renderGradeTable();
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
+    function exportCurrentGradeTable() {
+        if (!currentClass) return;
+        const wb = XLSX.utils.book_new();
+        const ws = createGradeSheet(currentClass);
+        XLSX.utils.book_append_sheet(wb, ws, currentClass);
+        XLSX.writeFile(wb, `${currentClass}_成績表.xlsx`);
+    }
+
+    // --- 4. 分組系統 ---
+    function refreshGroupUI() { refreshAllSelects(); }
+
+    function generateGroups() {
+        if(!currentClass) return alert('請先匯入班級');
+        const count = parseInt(document.getElementById('groupCount').value);
+        if(!count) return alert('請設定組數');
+
+        const students = [...db.classes[currentClass].students];
+        for (let i = students.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [students[i], students[j]] = [students[j], students[i]];
+        }
+        currentGroups = Array.from({length: count}, () => []);
+        students.forEach((s, i) => currentGroups[i % count].push(s));
+        renderGroups();
+    }
+
+    function renderGroups() {
+        const area = document.getElementById('groupResultArea');
+        area.innerHTML = '';
+        currentGroups.forEach((g, idx) => {
+            let options = `<option value="">選組長...</option>`;
+            g.forEach(s => options += `<option value="${s.no}">${s.name}</option>`);
+            let html = `<div class="col-md-4 col-sm-6"><div class="group-card">
+                <div class="group-header">
+                    <span>第 ${idx+1} 組</span>
+                    <select class="form-select form-select-sm w-auto py-0" style="font-size:0.8rem" onchange="markLeader(${idx}, this.value)">${options}</select>
+                </div>
+                <div class="group-body"><ul class="list-unstyled mb-0">`;
+            g.forEach(s => html += `<li id="g-mem-${idx}-${s.no}">${s.no}. ${s.name}</li>`);
+            html += `</ul></div></div></div>`;
+            area.innerHTML += html;
+        });
+    }
+
+    function markLeader(groupIdx, studentNo) {
+        const items = document.querySelectorAll(`[id^='g-mem-${groupIdx}-']`);
+        items.forEach(el => el.innerHTML = el.innerText.replace(' ⭐', ''));
+        if(studentNo) {
+            const el = document.getElementById(`g-mem-${groupIdx}-${studentNo}`);
+            if(el) el.innerHTML += ' <span class="text-warning">⭐</span>';
+        }
+    }
+
+    function saveGroupHistoryRecord() {
+        if(!currentGroups || currentGroups.length === 0) return alert('無分組資料');
+        
+        const recordName = prompt("分組紀錄名稱：", `分組_${new Date().toISOString().slice(0,10)}`);
+        if(!recordName) return;
+
+        if(!db.classes[currentClass].groupHistory) db.classes[currentClass].groupHistory = [];
+
+        db.classes[currentClass].groupHistory.push({
+            date: new Date().toISOString().split('T')[0],
+            name: recordName,
+            groups: JSON.parse(JSON.stringify(currentGroups))
+        });
+        saveDB();
+        alert('已儲存，可至「統整與目錄」查看。');
+    }
+
+    function openGroupGrading() {
+        if(currentGroups.length === 0) return alert('尚未分組');
+        const box = document.getElementById('groupGradeInputs');
+        box.innerHTML = '';
+        
+        currentGroups.forEach((g, i) => {
+            box.innerHTML += `<div class="row mb-2 align-items-center">
+                <div class="col-4">第 ${i+1} 組</div>
+                <div class="col-8">
+                    <input type="number" class="form-control form-control-sm group-score" 
+                    data-idx="${i}" placeholder="分數"
+                    onkeydown="handleGroupGradeEnter(event, ${i})">
+                </div>
+            </div>`;
+        });
+        new bootstrap.Modal(document.getElementById('groupGradeModal')).show();
+    }
+
+    function handleGroupGradeEnter(e, idx) {
+        if(e.key === 'Enter') {
+            e.preventDefault();
+            const nextInput = document.querySelector(`.group-score[data-idx="${idx+1}"]`);
+            if(nextInput) { nextInput.focus(); nextInput.select(); }
+        }
+    }
+
+    function saveGroupGrades() {
+        const name = document.getElementById('groupGradeName').value;
+        const date = document.getElementById('groupGradeDate').value;
+        if(!name) return alert('輸入名稱');
+
+        const newGrade = { id: Date.now(), name: name + "(分組)", date, weight: 100, scores: {} };
+        const inputs = document.querySelectorAll('.group-score');
+        inputs.forEach(inp => {
+            const gIdx = inp.dataset.idx;
+            const score = inp.value;
+            if(score) {
+                currentGroups[gIdx].forEach(s => newGrade.scores[s.no] = score);
+            }
+        });
+
+        db.classes[currentClass].grades.push(newGrade);
+        saveDB();
+        bootstrap.Modal.getInstance(document.getElementById('groupGradeModal')).hide();
+        document.querySelector('button[data-bs-target="#grade"]').click();
+        refreshGradeUI();
+    }
+
+    // --- 5. 系統統整 ---
+    function refreshDataUI() { refreshAllSelects(); renderCatalog('desc'); }
+
+    function createGradeSheet(cls) {
+        const clsData = db.classes[cls];
+        const headers = ['座號', '姓名', '加分', ...clsData.grades.map(g => `${g.name}\n${g.date}`)];
+        const data = [headers];
+        clsData.students.forEach(s => {
+            const row = [s.no, s.name, s.bonus];
+            clsData.grades.forEach(g => row.push(g.scores[s.no] || ''));
+            data.push(row);
+        });
+        return XLSX.utils.aoa_to_sheet(data);
+    }
+
+    function createAttSheet(cls) {
+        const clsData = db.classes[cls];
+        const dates = Object.keys(clsData.attendance).sort();
+        const headers = ['座號', '姓名', ...dates];
+        const data = [headers];
+        clsData.students.forEach(s => {
+            const row = [s.no, s.name];
+            dates.forEach(d => row.push(clsData.attendance[d][s.no] || '-'));
+            data.push(row);
+        });
+        return XLSX.utils.aoa_to_sheet(data);
+    }
+
+    function backupSystemToExcel() {
+        const wb = XLSX.utils.book_new();
+        const sysSheet = XLSX.utils.aoa_to_sheet([[JSON.stringify(db)]]);
+        XLSX.utils.book_append_sheet(wb, sysSheet, "System_DB");
+        Object.keys(db.classes).forEach(cls => {
+            XLSX.utils.book_append_sheet(wb, createGradeSheet(cls), `${cls}_成績`);
+            XLSX.utils.book_append_sheet(wb, createAttSheet(cls), `${cls}_點名`);
+        });
+        XLSX.writeFile(wb, `課程系統備份_${new Date().toISOString().split('T')[0]}.xlsx`);
+    }
+
+    function restoreSystemFromExcel() {
+        const file = document.getElementById('restoreFile').files[0];
+        if(!file) return;
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            try {
+                const data = new Uint8Array(e.target.result);
+                const wb = XLSX.read(data, {type: 'array'});
+                if (wb.SheetNames.includes("System_DB")) {
+                    db = JSON.parse(wb.Sheets["System_DB"]['A1'].v);
+                    saveDB();
+                    alert('還原成功！');
+                    location.reload();
+                } else {
+                    alert('錯誤：非備份檔');
+                }
+            } catch (err) {
+                console.error(err);
+                alert('還原失敗');
+            }
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
+    function renderCatalog(order) {
+        const tbody = document.querySelector('#catalogTable tbody');
+        tbody.innerHTML = '';
+        const filterCls = document.getElementById('catalogClassFilter').value;
+        let items = [];
+
+        Object.keys(db.classes).forEach(cls => {
+            if(filterCls && filterCls !== cls) return;
+            const cData = db.classes[cls];
+            Object.keys(cData.attendance).forEach(d => items.push({ type: '點名', date: d, cls: cls, name: '出席紀錄', raw: d }));
+            cData.grades.forEach((g, idx) => items.push({ type: '成績', date: g.date, cls: cls, name: g.name, raw: idx }));
+            if(cData.groupHistory) {
+                cData.groupHistory.forEach((gh, idx) => items.push({ type: '分組', date: gh.date, cls: cls, name: gh.name, raw: idx }));
+            }
+        });
+
+        items.sort((a,b) => order === 'asc' ? new Date(a.date)-new Date(b.date) : new Date(b.date)-new Date(a.date));
+
+        items.forEach(it => {
+            let badge = '', btnAction = '';
+            if(it.type === '點名') {
+                badge = 'bg-info';
+                btnAction = `<button class="btn btn-sm btn-outline-primary" onclick="jumpToAtt('${it.cls}','${it.date}')">查看</button>
+                             <button class="btn btn-sm btn-outline-danger" onclick="delAtt('${it.cls}','${it.date}')"><i class="fas fa-trash"></i></button>`;
+            } else if(it.type === '成績') {
+                badge = 'bg-warning text-dark';
+                btnAction = `<button class="btn btn-sm btn-outline-primary" onclick="jumpToGrade('${it.cls}')">查看</button>
+                             <button class="btn btn-sm btn-outline-danger" onclick="delGrade('${it.cls}', ${it.raw})"><i class="fas fa-trash"></i></button>`;
+            } else if(it.type === '分組') {
+                badge = 'bg-success';
+                btnAction = `<button class="btn btn-sm btn-outline-primary" onclick="viewGroupHistory('${it.cls}', ${it.raw})">查看</button>
+                             <button class="btn btn-sm btn-outline-danger" onclick="delGroupHistory('${it.cls}', ${it.raw})"><i class="fas fa-trash"></i></button>`;
+            }
+            tbody.innerHTML += `<tr><td>${it.date}</td><td>${it.cls}</td><td><span class="badge ${badge}">${it.type}</span></td><td>${it.name}</td><td>${btnAction}</td></tr>`;
+        });
+    }
+
+    function jumpToAtt(cls, date) {
+        document.querySelector('button[data-bs-target="#attendance"]').click();
+        document.getElementById('attClassSelect').value = cls;
+        changeCurrentClass(cls);
+        document.getElementById('attDate').value = date;
+        createAttendanceSheet();
+    }
+    function jumpToGrade(cls) {
+        document.querySelector('button[data-bs-target="#grade"]').click();
+        document.getElementById('gradeClassSelect').value = cls;
+        changeCurrentClass(cls);
+        renderGradeTable();
+    }
+    function viewGroupHistory(cls, idx) {
+        const history = db.classes[cls].groupHistory[idx];
+        document.getElementById('viewGroupHistoryTitle').innerText = `[${cls}] ${history.name} (${history.date})`;
+        let html = '<div class="row">';
+        history.groups.forEach((g, i) => {
+            html += `<div class="col-md-4 mb-3"><div class="card h-100"><div class="card-header py-1 small fw-bold">第 ${i+1} 組</div><div class="card-body p-2 small"><ul class="list-unstyled mb-0">`;
+            g.forEach(s => html += `<li>${s.no}. ${s.name}</li>`);
+            html += `</ul></div></div></div>`;
+        });
+        html += '</div>';
+        document.getElementById('viewGroupHistoryBody').innerHTML = html;
+        new bootstrap.Modal(document.getElementById('viewGroupHistoryModal')).show();
+    }
+
+    function delAtt(cls, date) {
+        if(confirm('刪除？')) { delete db.classes[cls].attendance[date]; saveDB(); renderCatalog('desc'); }
+    }
+    function delGrade(cls, idx) {
+        if(confirm('刪除？')) { db.classes[cls].grades.splice(idx, 1); saveDB(); renderCatalog('desc'); }
+    }
+    function delGroupHistory(cls, idx) {
+        if(confirm('刪除？')) { db.classes[cls].groupHistory.splice(idx, 1); saveDB(); renderCatalog('desc'); }
+    }
+</script>
+</body>
+</html>
